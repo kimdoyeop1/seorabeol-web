@@ -867,7 +867,7 @@ function title(){
   '<button class="btn gold" id="'+(has?'bCont':'bNew')+'">'+(has?'이어하기 · '+S.y+'년':'김춘추 편 시작')+'</button>'+
   '<div class="tlinks">'+(has?'<button id="bNew">처음부터</button><span>·</span>':'')+'<button id="bDlc">다음 이야기 예고</button></div>'+
   '<p class="note" id="preN">'+(preN>=HAVE.size?'':'그림 불러오는 중 '+preN+' / '+HAVE.size)+'</p>'+
-  '<p class="disc">가상 인물이 등장하며 특정 방송·작품과 관계없습니다 · v1.0.0</p></div></div>';
+  '<p class="disc">가상 인물이 등장하며 특정 방송·작품과 관계없습니다 · <span id="verTap">v1.0.0</span></p></div></div>';
   show('sTitle');
 }
 function dlc(){
@@ -1159,6 +1159,9 @@ document.addEventListener('click',e=>{
   if(id==='bLoop'){const old=S;S=fresh(old.loop+1,old.owned,old.ends);['hak','mu','gyo','mang'].forEach(k=>S.st[k]=Math.min(40,S.st[k]+Math.round(old.st[k]*.2)));S.frags=old.frags;save();novel([['','파도 소리.'],['설씨','윤아. 눈 좀 떠 봐라.'],['*','또 642년이다. 이번에는, 지난번에 놓친 것을 붙잡는다.']],'<b>회귀</b>'+(S.loop+1)+'회차',hub,null,'daewangam');return}
   if(id==='bCopy'){const m=$('shareTx').textContent;Promise.resolve().then(()=>navigator.clipboard.writeText(m)).then(()=>{$('cpN').textContent='복사했습니다.'}).catch(()=>{$('cpN').textContent='복사가 막혀 있습니다. 위 글을 길게 눌러 복사해 주세요.'});return}
 });
+/* 결제 시험용: 첫 화면의 버전 글자를 5번 연달아 누르면 이 기기의 구매 기록만 지운다(다시 사면 원스토어가 '이미 보유'로 바로 열어 줌) */
+let verTaps=0,verT=0;document.addEventListener('click',e=>{if(!e.target.closest('#verTap'))return;const now=Date.now();verTaps=now-verT<800?verTaps+1:1;verT=now;
+  if(verTaps>=5){verTaps=0;OWNED=false;try{localStorage.removeItem(OWN_KEY)}catch(x){}if(S){S.owned=false;save()}const el=$('verTap');if(el)el.textContent='v1.0.0 · 구매 기록 지움'}});
 document.addEventListener('keydown',e=>{
   if($('sNov').classList.contains('on')&&(e.key==='Enter'||e.key===' ')&&NV&&$('nb').style.display!=='none'){e.preventDefault();step();return}
   if($('sDuel').classList.contains('on')&&RUN&&!RUN.lock&&['1','2','3','4'].includes(e.key)){const b=document.querySelector('.op[data-j="'+(+e.key-1)+'"]');if(b&&!b.disabled)pick(+e.key-1)}
