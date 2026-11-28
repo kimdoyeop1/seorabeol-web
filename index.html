@@ -1172,6 +1172,19 @@ title();
 /* 원스토어 H5 Game SDK: 초기화 → 로딩 진행 → 시작, 생명주기, 2,200원 인앱결제(관리형 상품, 소비하지 않음) */
 import { createSDK } from "https://h5sdk.onestore.net/lib/v1.2.0/onestore-h5-sdk.min.js";
 const PRODUCT_ID="seorabeol_full";
+const ACK_URL="https://hulzkkirabsifarlxztl.supabase.co/functions/v1/seorabeol-ack";
+const ACK_KEY="seorabeol-ack-pending";
+/* 구매확인: 원스토어는 3일 안에 확인하지 않은 구매를 자동 취소한다. 서버 함수가 구매를 조회하고 확인 처리한다.
+   실패하면 기기에 남겨 두었다가 다음 실행 때 다시 보낸다. */
+function ackLoad(){try{return JSON.parse(localStorage.getItem(ACK_KEY))||[]}catch(e){return []}}
+function ackSave(l){try{l.length?localStorage.setItem(ACK_KEY,JSON.stringify(l)):localStorage.removeItem(ACK_KEY)}catch(e){}}
+async function ackOne(p){
+  try{const r=await fetch(ACK_URL,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({productId:PRODUCT_ID,purchaseToken:p.t,purchaseId:p.i})});
+    const j=await r.json().catch(()=>({}));return !!j.ok||j.valid===false;   /* 확인 완료, 또는 취소된 구매라 더 보낼 필요 없음 */
+  }catch(e){return false}
+}
+async function ackFlush(){const l=ackLoad();if(!l.length)return;const rest=[];for(const p of l){if(!(await ackOne(p)))rest.push(p)}ackSave(rest)}
+function ackAdd(r){if(!r||!r.purchaseToken)return;const l=ackLoad().filter(p=>p.t!==r.purchaseToken);l.push({t:r.purchaseToken,i:r.purchaseId||""});ackSave(l);ackFlush()}
 const sdk=createSDK();let ctx={};
 window.SRB_IAP={ok:false,buy:()=>Promise.reject("platform_not_supported")};
 sdk.on("pause",()=>{window.SRB&&window.SRB.save()});
@@ -1182,13 +1195,14 @@ function enableIap(){
   if(!sdk.iap.isSupported())return;
   window.SRB_IAP={ok:true,buy(){
     return sdk.iap.purchase({productId:PRODUCT_ID,developerPayload:(ctx.playerId||"").slice(0,180)})
-      .then(()=>true)
+      .then(r=>{ackAdd(r);return true})
       .catch(e=>{const r=e&&e.reason;
         if(r==="already_owned")return true;      /* 이미 산 사람: 다시 열어 준다 */
         if(r==="user_cancelled")return false;
         throw r||"failed";});
   }};
   window.SRB&&window.SRB.refreshPay();
+  ackFlush();
 }
 function startLoading(){
   const tick=()=>{const g=window.SRB;const pct=g&&g.total?Math.min(100,Math.round(g.loaded/g.total*100)):100;
