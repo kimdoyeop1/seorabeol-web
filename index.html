@@ -850,6 +850,17 @@ let S;try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){S=null}
 const OWN_KEY='seorabeol-owned';let OWNED=false;try{OWNED=localStorage.getItem(OWN_KEY)==='1'}catch(e){}
 if(S&&OWNED)S.owned=true;
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+/* 이용 기록: 몇 명이 들어오고 어디까지 가는지 서버에 남긴다(기기마다 무작위 번호만, 개인 정보 없음). 냥아치와 같은 서버 함수 track 을 쓰고 plat 으로 구분한다(srb_os 원스토어 앱 · srb_web 보통 브라우저) */
+const TRK=(()=>{const U='https://hulzkkirabsifarlxztl.supabase.co/rest/v1/rpc/track',K='sb_publishable_mjxBtCRFCrGAiIOcdr6Lng_ERNLjOz_';
+  const uid=()=>{const b=crypto.getRandomValues(new Uint8Array(16));b[6]=b[6]&15|64;b[8]=b[8]&63|128;const h=[...b].map(x=>x.toString(16).padStart(2,'0')).join('');return h.slice(0,8)+'-'+h.slice(8,12)+'-'+h.slice(12,16)+'-'+h.slice(16,20)+'-'+h.slice(20)};
+  let id;try{id=localStorage.getItem('seorabeol-iid');if(!id){id=uid();localStorage.setItem('seorabeol-iid',id)}}catch(e){id=uid()}
+  let maxY=0;try{maxY=+localStorage.getItem('seorabeol-maxy')||0}catch(e){}
+  const q=[];let plat='srb_web';
+  const flush=()=>{if(!q.length)return;fetch(U,{method:'POST',keepalive:true,headers:{apikey:K,Authorization:'Bearer '+K,'content-type':'application/json'},body:JSON.stringify({p_iid:id,p_ver:'srb-1.0.0',p_plat:plat,p_events:q.splice(0,30)})}).catch(()=>{})};
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)flush()});setInterval(flush,15000);
+  return {ev(n,p){q.push(p?{n,p}:{n});if(q.length>=10)flush()},set os(v){plat=v?'srb_os':'srb_web'},
+    year(y){if(y>maxY){maxY=y;try{localStorage.setItem('seorabeol-maxy',y)}catch(e){}this.ev('year',{y})}}};})();
+window.SRB_TRK=TRK;
 const cl=v=>Math.max(0,Math.min(100,Math.round(v)));
 function rank(){const sc=S.st.hak+S.st.mu+S.st.gyo+S.st.mang+Object.values(S.duels).filter(d=>d.win).length*8;let r=0;RANK_NEED.forEach((n,i)=>{if(sc>=n)r=i});return r}
 function nextDuel(){return Object.keys(DUELS).map(Number).find(y=>y>=S.y&&!(y===S.y&&S.s>3))}
@@ -919,6 +930,7 @@ function apply(e){
 }
 const PCOL={temple:'#4f7fb8',hwarang:'#b8513f',envoy:'#7d6fbf',rest:'#5f8f4c'};
 function hub(){
+  TRK.year(S.y);
   if(S.y===647&&S.s===0&&!S.owned){pay();return}
   const nd=nextDuel(),r=rank(),last=S.log[S.log.length-1];
   const dd=nd?(nd===S.y?'올해 겨울':'D-'+((nd-S.y)*3-S.s)):'';
@@ -1087,7 +1099,8 @@ function finish(){
 }
 
 /* ===== 결제 벽 · 엔딩 ===== */
-function pay(){
+function pay(again){
+  if(!again)TRK.ev('pay_view');
   const ok=window.SRB_IAP&&window.SRB_IAP.ok;
   $('sPay').innerHTML='<div class="pay"><div class="ep">647년 1월</div><h2>상대등 비담이 군사를 일으켰다.</h2>'+
   '<p>여왕이 쓰러지고, 별이 떨어지고, 아버지는 바다를 건너 왜와 당으로 간다. 온군해의 죽음, 진골의 왕, 황산벌, 그리고 아버지의 마지막 여름까지. 남은 15년의 이야기, 설전 8개, 결말을 가르는 운명의 선택, 엔딩 13종이 기다립니다.</p>'+
@@ -1111,7 +1124,7 @@ function judge(){
 }
 function ending(id){
   const E=ENDS.find(e=>e.id===id);
-  if(!S.ends.includes(id))S.ends.push(id);save();
+  if(!S.ends.includes(id))S.ends.push(id);save();TRK.ev('ending',{id});
   const w=Object.values(S.duels).filter(d=>d.win).length;
   const msg='서라벌 막내아들 · 김춘추 편\n엔딩 「'+E.t+'」\n'+RANK[rank()]+' · 설전 '+w+'승 · '+(S.loop+1)+'회차\n학식 '+S.st.hak+' 무예 '+S.st.mu+' 외교 '+S.st.gyo+' 인망 '+S.st.mang;
   $('sRes').innerHTML='<div class="res"><div class="gr">'+E.g+'</div><h2>엔딩 · '+E.t+'</h2><p>'+E.d+'</p>'+
@@ -1138,9 +1151,9 @@ document.addEventListener('click',e=>{
   const t=e.target.closest('button,#nb');if(!t)return;
   const id=t.id;
   if(id==='nb'){step();return}
-  if(id==='bNew'){const o=S&&S.owned,en=S&&S.ends;S=fresh(0,o,en);save();novel(PRO,'<b>프롤로그</b>2026년, 울산',hub,null,'daewangam');return}
+  if(id==='bNew'){const o=S&&S.owned,en=S&&S.ends;S=fresh(0,o,en);save();TRK.ev('start');novel(PRO,'<b>프롤로그</b>2026년, 울산',hub,null,'daewangam');return}
   if(id==='bCont'){hub();return}
-  if(t.matches('.sc[data-ser]')){const s=t.dataset.ser;if(s==='cc'){S&&S.started&&(S.y>642||S.s>0)?hub():(S=fresh(0,S&&S.owned,S&&S.ends),save(),novel(PRO,'<b>프롤로그</b>2026년, 울산',hub,null,'daewangam'))}else{const x=SERIES.find(z=>z.id===s);novel([['','「'+x.t+'」'],['',x.d+'.'],['','이 시리즈는 '+x.p+'짜리 추가 이야기로 준비하고 있습니다. 김춘추 편과 같은 방식으로, 그 인물의 눈으로 같은 시대를 다시 겪습니다.']],'<b>추가 시리즈</b>준비 중',title)}return}
+  if(t.matches('.sc[data-ser]')){const s=t.dataset.ser;if(s==='cc'){S&&S.started&&(S.y>642||S.s>0)?hub():(S=fresh(0,S&&S.owned,S&&S.ends),save(),TRK.ev('start'),novel(PRO,'<b>프롤로그</b>2026년, 울산',hub,null,'daewangam'))}else{const x=SERIES.find(z=>z.id===s);novel([['','「'+x.t+'」'],['',x.d+'.'],['','이 시리즈는 '+x.p+'짜리 추가 이야기로 준비하고 있습니다. 김춘추 편과 같은 방식으로, 그 인물의 눈으로 같은 시대를 다시 겪습니다.']],'<b>추가 시리즈</b>준비 중',title)}return}
   if(id==='tHome'||id==='bHome2'){title();return}
   if(id==='bDlc'){dlc();return}
   if(t.matches('.rt')){document.querySelectorAll('.rt').forEach(x=>x.classList.toggle('on',x===t));$('rosD').innerHTML=rosDetail(t.dataset.k);return}
@@ -1153,9 +1166,9 @@ document.addEventListener('click',e=>{
   if(id==='cMem')useCard('mem');if(id==='cIns')useCard('ins');if(id==='cSlow')useCard('slow');
   if(id==='bCon'){const n=RUN.next;RUN=null;n&&n();return}
   if(id==='bBuy'){const iap=window.SRB_IAP;if(!iap||!iap.ok){$('buyNote').textContent='결제는 원스토어 앱에서만 할 수 있습니다.';return}
-    t.disabled=true;$('buyNote').textContent='결제 창을 여는 중입니다.';
-    iap.buy().then(done=>{if(done){unlock();$('buyNote').textContent='열렸습니다. 647년으로 갑니다.';setTimeout(hub,600)}else{t.disabled=false;$('buyNote').textContent=''}})
-      .catch(r=>{t.disabled=false;$('buyNote').textContent='결제를 마치지 못했습니다. 잠시 뒤 다시 눌러 주십시오. ('+r+')'});return}
+    t.disabled=true;$('buyNote').textContent='결제 창을 여는 중입니다.';TRK.ev('buy_click');
+    iap.buy().then(done=>{TRK.ev(done?'buy_ok':'buy_cancel');if(done){unlock();$('buyNote').textContent='열렸습니다. 647년으로 갑니다.';setTimeout(hub,600)}else{t.disabled=false;$('buyNote').textContent=''}})
+      .catch(r=>{TRK.ev('buy_fail',{r:String(r).slice(0,40)});t.disabled=false;$('buyNote').textContent='결제를 마치지 못했습니다. 잠시 뒤 다시 눌러 주십시오. ('+r+')'});return}
   if(id==='bLoop'){const old=S;S=fresh(old.loop+1,old.owned,old.ends);['hak','mu','gyo','mang'].forEach(k=>S.st[k]=Math.min(40,S.st[k]+Math.round(old.st[k]*.2)));S.frags=old.frags;save();novel([['','파도 소리.'],['설씨','윤아. 눈 좀 떠 봐라.'],['*','또 642년이다. 이번에는, 지난번에 놓친 것을 붙잡는다.']],'<b>회귀</b>'+(S.loop+1)+'회차',hub,null,'daewangam');return}
   if(id==='bCopy'){const m=$('shareTx').textContent;Promise.resolve().then(()=>navigator.clipboard.writeText(m)).then(()=>{$('cpN').textContent='복사했습니다.'}).catch(()=>{$('cpN').textContent='복사가 막혀 있습니다. 위 글을 길게 눌러 복사해 주세요.'});return}
 });
@@ -1167,7 +1180,7 @@ document.addEventListener('keydown',e=>{
   if($('sDuel').classList.contains('on')&&RUN&&!RUN.lock&&['1','2','3','4'].includes(e.key)){const b=document.querySelector('.op[data-j="'+(+e.key-1)+'"]');if(b&&!b.disabled)pick(+e.key-1)}
 });
 window.__G={ending,fate,FATE,pay,get S(){return S},DUELS,EV,NEWS,ENDS,judge};
-window.SRB={save:()=>save(),get loaded(){return preN},total:HAVE.size,get onPay(){return $('sPay').classList.contains('on')&&!!$('bBuy')},refreshPay:()=>{if($('sPay').classList.contains('on')&&$('bBuy'))pay()}};
+window.SRB={save:()=>save(),get loaded(){return preN},total:HAVE.size,get onPay(){return $('sPay').classList.contains('on')&&!!$('bBuy')},refreshPay:()=>{if($('sPay').classList.contains('on')&&$('bBuy'))pay(1)}};
 title();
 }
 </script>
@@ -1214,10 +1227,12 @@ function startLoading(){
     sdk.startGameAsync().then(enableIap).catch(e=>console.warn("startGameAsync",e&&e.reason));};
   tick();
 }
+const trkOpen=os=>{const t=window.SRB_TRK;if(t){t.os=os;t.ev('open')}};
 sdk.initializeAsync().then(info=>{
+  trkOpen(!info.err);
   if(info.err)return;            /* 일반 브라우저: 결제만 끄고 게임은 그대로 */
   ctx=info;startLoading();
-}).catch(e=>console.warn("initializeAsync",e&&e.reason));
+}).catch(e=>{trkOpen(false);console.warn("initializeAsync",e&&e.reason)});
 </script>
 </body>
 </html>
