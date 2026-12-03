@@ -1106,6 +1106,7 @@ function pay(again){
   '<p>여왕이 쓰러지고, 별이 떨어지고, 아버지는 바다를 건너 왜와 당으로 간다. 온군해의 죽음, 진골의 왕, 황산벌, 그리고 아버지의 마지막 여름까지. 남은 15년의 이야기, 설전 8개, 결말을 가르는 운명의 선택, 엔딩 13종이 기다립니다.</p>'+
   '<div class="sc main" style="cursor:default">'+pic('김춘추','calm','f')+'<span><b>김춘추 편 · 외교의 칼</b><span class="note">647~661년 · 한 번 결제로 끝까지</span></span><span class="p">2,200원</span></div>'+
   '<div class="row" style="margin-top:14px"><button class="btn red" id="bBuy"'+(ok?'':' disabled')+'>2,200원으로 이어 보기</button><button class="btn ghost" id="bHome2">처음 화면</button></div>'+
+  (ok?'<div class="row" style="margin-top:8px"><button class="btn ghost" id="bRestore">구매 복원</button></div>':'')+
   '<p class="note" id="buyNote">'+(ok?'이미 구매하셨다면 같은 버튼을 누르면 다시 열립니다.':'결제는 원스토어 앱에서만 할 수 있습니다.')+'</p></div>';
   show('sPay');
 }
@@ -1169,6 +1170,9 @@ document.addEventListener('click',e=>{
     t.disabled=true;$('buyNote').textContent='결제 창을 여는 중입니다.';TRK.ev('buy_click');
     iap.buy().then(done=>{TRK.ev(done?'buy_ok':'buy_cancel');if(done){unlock();$('buyNote').textContent='열렸습니다. 647년으로 갑니다.';setTimeout(hub,600)}else{t.disabled=false;$('buyNote').textContent=''}})
       .catch(r=>{TRK.ev('buy_fail',{r:String(r).slice(0,40)});t.disabled=false;$('buyNote').textContent='결제를 마치지 못했습니다. 잠시 뒤 다시 눌러 주십시오. ('+r+')'});return}
+  if(id==='bRestore'){const iap=window.SRB_IAP;if(!iap||!iap.restore)return;t.disabled=true;$('buyNote').textContent='구매 기록을 확인하는 중입니다.';TRK.ev('restore_click');
+    iap.restore().then(owned=>{TRK.ev(owned?'restore_ok':'restore_none');if(owned){unlock();$('buyNote').textContent='구매를 되찾았습니다. 647년으로 갑니다.';setTimeout(hub,600)}else{t.disabled=false;$('buyNote').textContent='이 원스토어 계정으로 결제한 기록을 찾지 못했습니다.'}})
+      .catch(()=>{t.disabled=false;$('buyNote').textContent='확인하지 못했습니다. 잠시 뒤 다시 눌러 주십시오.'});return}
   if(id==='bLoop'){const old=S;S=fresh(old.loop+1,old.owned,old.ends);['hak','mu','gyo','mang'].forEach(k=>S.st[k]=Math.min(40,S.st[k]+Math.round(old.st[k]*.2)));S.frags=old.frags;save();novel([['','파도 소리.'],['설씨','윤아. 눈 좀 떠 봐라.'],['*','또 642년이다. 이번에는, 지난번에 놓친 것을 붙잡는다.']],'<b>회귀</b>'+(S.loop+1)+'회차',hub,null,'daewangam');return}
   if(id==='bCopy'){const m=$('shareTx').textContent;Promise.resolve().then(()=>navigator.clipboard.writeText(m)).then(()=>{$('cpN').textContent='복사했습니다.'}).catch(()=>{$('cpN').textContent='복사가 막혀 있습니다. 위 글을 길게 눌러 복사해 주세요.'});return}
 });
@@ -1180,7 +1184,9 @@ document.addEventListener('keydown',e=>{
   if($('sDuel').classList.contains('on')&&RUN&&!RUN.lock&&['1','2','3','4'].includes(e.key)){const b=document.querySelector('.op[data-j="'+(+e.key-1)+'"]');if(b&&!b.disabled)pick(+e.key-1)}
 });
 window.__G={ending,fate,FATE,pay,get S(){return S},DUELS,EV,NEWS,ENDS,judge};
-window.SRB={save:()=>save(),get loaded(){return preN},total:HAVE.size,get onPay(){return $('sPay').classList.contains('on')&&!!$('bBuy')},refreshPay:()=>{if($('sPay').classList.contains('on')&&$('bBuy'))pay(1)}};
+window.SRB={save:()=>save(),
+  /* 켤 때 서버가 찾아 준 미지급 구매를 연다 (결제 완료 화면에서 앱이 꺼진 경우) */
+  grant:()=>{if(OWNED&&(!S||S.owned))return;OWNED=true;try{localStorage.setItem(OWN_KEY,'1')}catch(e){}if(S){S.owned=true;save()}TRK.ev('restore_auto');if($('sPay').classList.contains('on'))hub()},get loaded(){return preN},total:HAVE.size,get onPay(){return $('sPay').classList.contains('on')&&!!$('bBuy')},refreshPay:()=>{if($('sPay').classList.contains('on')&&$('bBuy'))pay(1)}};
 title();
 }
 </script>
@@ -1203,13 +1209,20 @@ async function ackFlush(){const l=ackLoad();if(!l.length)return;const rest=[];fo
 function ackAdd(r){if(!r||!r.purchaseToken)return;const l=ackLoad().filter(p=>p.t!==r.purchaseToken);l.push({t:r.purchaseToken,i:r.purchaseId||""});ackSave(l);ackFlush()}
 const sdk=createSDK();let ctx={};
 window.SRB_IAP={ok:false,buy:()=>Promise.reject("platform_not_supported")};
+/* 구매 복원: 서버 장부(원스토어 결제 알림 · 결제 직후 확인)에서 이 원스토어 사용자의 구매를 찾아 원스토어에 다시 확인한다 */
+async function restoreOwned(){
+  const player=(ctx.playerId||"").slice(0,128);if(!player)return false;
+  const r=await fetch(ACK_URL,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({op:"restore",player})});
+  const j=await r.json().catch(()=>({}));if(!r.ok||!j.ok)throw new Error(j.error||("http "+r.status));
+  return !!j.owned;
+}
 sdk.on("pause",()=>{window.SRB&&window.SRB.save()});
 sdk.on("resume",()=>{});
 sdk.on("exit",()=>{window.SRB&&window.SRB.save()});
 sdk.onBackPressed(()=>false);
 function enableIap(){
   if(!sdk.iap.isSupported())return;
-  window.SRB_IAP={ok:true,buy(){
+  window.SRB_IAP={ok:true,restore:restoreOwned,buy(){
     return sdk.iap.purchase({productId:PRODUCT_ID,developerPayload:(ctx.playerId||"").slice(0,180)})
       .then(r=>{ackAdd(r);return true})
       .catch(e=>{const r=e&&e.reason;
@@ -1219,6 +1232,7 @@ function enableIap(){
   }};
   window.SRB&&window.SRB.refreshPay();
   ackFlush();
+  restoreOwned().then(owned=>{if(owned&&window.SRB)window.SRB.grant()}).catch(()=>{});   /* 켤 때마다: 결제했는데 못 받은 구매가 있으면 연다 */
 }
 function startLoading(){
   const tick=()=>{const g=window.SRB;const pct=g&&g.total?Math.min(100,Math.round(g.loaded/g.total*100)):100;
